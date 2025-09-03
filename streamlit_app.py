@@ -6,10 +6,10 @@ import plotly.express as px
 import matplotlib.pyplot as plt
 from keras.models import load_model
 from sklearn.preprocessing import MinMaxScaler
-from sklearn.preprocessing import MinMaxScaler
 
-
+# -------------------------------
 # App 1: Stock Market Trend Prediction Using Sentiment Analysis
+# -------------------------------
 
 st.title("Stock Market Trend Prediction Using Sentiment Analysis")
 
@@ -33,18 +33,23 @@ if ticker and start_date:
         with pricing_data:
             st.header("Price Movement")
             data2 = data.copy()
-            data2['% Change'] = data['Adj Close'] / data2['Adj Close'].shift(1)
+            # FIXED: Correct percent change calculation
+            data2['% Change'] = data2['Adj Close'].pct_change()
             data2.dropna(inplace=True)
             st.write(data2)
-            annual_return = data2['% Change'].mean() * 252 * 100 - 1
-            st.write('Annual Return:', annual_return, '%')
+
+            # FIXED: Correct annual return formula
+            annual_return = data2['% Change'].mean() * 252 * 100
+            st.write('Annual Return:', round(annual_return, 2), '%')
+
             stdev = np.std(data2['% Change']) * np.sqrt(252)
-            st.write('Standard Deviation:', stdev * 100, '%')
-            st.write('Risk-Adjusted Return:', annual_return / (stdev * 100))
+            st.write('Standard Deviation:', round(stdev * 100, 2), '%')
+
+            st.write('Risk-Adjusted Return:', round(annual_return / (stdev * 100), 2))
 
         with predictions:
             st.header("Predictions")
-            # Display the fetched data in a line chart
+            # Reuse same stock price chart for placeholder
             st.plotly_chart(fig)
 
     else:
@@ -53,13 +58,16 @@ if ticker and start_date:
 else:
     st.write("Please enter a valid ticker and start date.")
 
-# App 2: Stock Trend Prediction
+# -------------------------------
+# App 2: Stock Trend Prediction (ML Model)
+# -------------------------------
 
-st.title("Stock Trend Prediction")
+st.header("Stock Trend Prediction (ML Model)")
 
 start = "2011-02-01"
 end = "2019-12-31"
 user_input = st.text_input("Enter Stock Ticker", "AAPL")
+
 df = yf.download(user_input, start=start, end=end)
 df = df.reset_index()
 df = df.dropna()
@@ -78,19 +86,21 @@ st.pyplot(fig)
 st.subheader("Closing Price vs Time Chart with 100MA")
 ma100 = df.Close.rolling(100).mean()
 fig = plt.figure(figsize=(12, 6))
-plt.plot(ma100)
-plt.plot(df.Close)
+plt.plot(df.Close, label="Close")
+plt.plot(ma100, label="100MA")
+plt.legend()
 st.pyplot(fig)
 
 st.subheader("Closing Price vs Time Chart with 100MA and 200MA")
-ma100 = df.Close.rolling(100).mean()
 ma200 = df.Close.rolling(200).mean()
 fig = plt.figure(figsize=(12, 6))
-plt.plot(ma100, "b")
-plt.plot(ma200, "g")
-plt.plot(df.Close)
+plt.plot(df.Close, label="Close")
+plt.plot(ma100, "b", label="100MA")
+plt.plot(ma200, "g", label="200MA")
+plt.legend()
 st.pyplot(fig)
 
+# Splitting data
 data_training = pd.DataFrame(df["Close"][0:int(len(df) * 0.70)])
 data_testing = pd.DataFrame(df["Close"][int(len(df) * 0.70):int(len(df))])
 
@@ -98,32 +108,39 @@ if len(data_testing) > 0:
     scaler = MinMaxScaler(feature_range=(0, 1))
     data_training_array = scaler.fit_transform(data_training)
 
-    model = load_model("stock_sentiment_model.pt.h5")
+    # FIXED: Make sure model filename is correct
+    try:
+        model = load_model("stock_sentiment_model.h5")
+    except Exception as e:
+        st.error(f"Model not found or invalid format: {e}")
+        st.stop()
 
-    # Feeding model with past 100 days of data
-    # Testing part
+    # Preparing testing data
     past_100_days = data_training.tail(100)
-    final_df = past_100_days.append(data_testing, ignore_index=True)
+    # FIXED: append() deprecated → replaced with concat()
+    final_df = pd.concat([past_100_days, data_testing], ignore_index=True)
+
     input_data = scaler.transform(final_df)
-    x_test = []
-    y_test = []
+
+    x_test, y_test = [], []
     for i in range(100, input_data.shape[0]):
         x_test.append(input_data[i - 100:i])
         y_test.append(input_data[i, 0])
 
     x_test, y_test = np.array(x_test), np.array(y_test)
 
+    # Predictions
     y_pred = model.predict(x_test)
 
-    scale_factor = 1 / 0.13513514
-    y_pred = y_pred * scale_factor
-    y_test = y_test * scale_factor
+    # FIXED: Use scaler.inverse_transform instead of hardcoded scale_factor
+    y_pred = scaler.inverse_transform(y_pred)
+    y_test = scaler.inverse_transform(y_test.reshape(-1, 1))
 
     # Final graph
     st.subheader("Prediction vs Original")
     fig2 = plt.figure(figsize=(12, 6))
-    plt.plot(y_pred, 'r', label='Predicted Price')
     plt.plot(y_test, 'b', label='Original Price')
+    plt.plot(y_pred, 'r', label='Predicted Price')
     plt.xlabel('Time')
     plt.ylabel('Price')
     plt.legend()
